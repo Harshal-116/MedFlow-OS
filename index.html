@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedFlow OS - Intelligent Triage</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: white; }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .bed { transition: all 0.3s; cursor: pointer; }
+        .bed:hover { transform: scale(1.05); }
+        .s-0 { background: #10b981; box-shadow: 0 0 10px #10b98140; } /* Free */
+        .s-1 { background: #ef4444; box-shadow: 0 0 10px #ef444440; } /* Occupied */
+        .s-2 { background: #f59e0b; box-shadow: 0 0 10px #f59e0b40; } /* Cleaning */
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen">
+
+    <header class="flex justify-between items-center mb-8">
+        <div>
+            <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-blue-500">MedFlow OS</h1>
+            <p class="text-xs text-gray-400 uppercase tracking-widest">HackGenX 2026 Build</p>
+        </div>
+        <div class="text-right">
+            <p class="text-sm text-gray-400">System Status</p>
+            <div class="flex items-center justify-end gap-2">
+                <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                <span class="font-mono text-green-400">LIVE</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <div class="lg:col-span-4 space-y-6">
+            <div class="glass rounded-2xl p-6">
+                <h2 class="text-lg font-bold mb-4 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
+                    Smart Triage
+                </h2>
+                <div class="space-y-3">
+                    <input id="p-name" type="text" placeholder="Patient Name" class="w-full bg-gray-800 border border-gray-700 rounded-lg p-3 text-sm focus:border-blue-500 outline-none">
+                    <input id="p-phone" type="text" placeholder="Phone (For Mobile Tracking)" class="w-full bg-gray-800 border border-gray-700 rounded-lg p-3 text-sm focus:border-blue-500 outline-none">
+                    <select id="p-severity" class="w-full bg-gray-800 border border-gray-700 rounded-lg p-3 text-sm text-gray-300 outline-none">
+                        <option value="2">Standard Priority</option>
+                        <option value="1">Urgent (Auto-Bed)</option>
+                        <option value="0">🚨 CRITICAL (Auto-Bed)</option>
+                    </select>
+                    <button onclick="addPatient()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition shadow-lg shadow-blue-500/20">
+                        Check In Patient
+                    </button>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-6 text-center">
+                <p class="text-gray-400 text-xs uppercase tracking-widest">Est. Wait Time</p>
+                <div class="text-6xl font-black text-white my-2"><span id="wait-time">--</span><span class="text-lg font-normal text-gray-500">min</span></div>
+                <div class="inline-block px-3 py-1 bg-gray-800 rounded text-xs text-gray-400">Queue: <span id="queue-len" class="text-white font-bold">0</span></div>
+            </div>
+
+            <div class="glass rounded-2xl p-4 h-48 overflow-y-auto bg-black/20" id="console">
+                <div class="text-xs text-gray-500 italic">> System Ready...</div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-8 glass rounded-2xl p-8">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold">Real-Time Bed Matrix</h2>
+                <button onclick="discharge()" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm font-bold border border-gray-600 transition">
+                    Next Patient (Discharge)
+                </button>
+            </div>
+            
+            <div id="bed-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-4">
+                </div>
+            
+            <div class="mt-6 flex gap-4 text-xs uppercase font-bold tracking-wider text-gray-500">
+                <div class="flex items-center gap-2"><div class="w-3 h-3 bg-green-500 rounded-full"></div> Available</div>
+                <div class="flex items-center gap-2"><div class="w-3 h-3 bg-red-500 rounded-full"></div> Occupied</div>
+                <div class="flex items-center gap-2"><div class="w-3 h-3 bg-yellow-500 rounded-full"></div> Cleaning</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ws = new WebSocket("ws://" + window.location.host + "/ws");
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if(data.type === "update") {
+                document.getElementById("wait-time").innerText = data.data.avg_wait;
+                document.getElementById("queue-len").innerText = data.data.queue_len;
+                renderBeds(data.data.beds);
+            }
+            if(data.notification) log(data.notification);
+        };
+
+        function addPatient() {
+            const name = document.getElementById("p-name").value;
+            const phone = document.getElementById("p-phone").value;
+            const sev = document.getElementById("p-severity").value;
+            if(!name || !phone) return alert("Name & Phone required for Mobile Tracking!");
+            
+            ws.send(JSON.stringify({ action: "add_patient", name: name, phone: phone, severity: sev }));
+            document.getElementById("p-name").value = "";
+            document.getElementById("p-phone").value = "";
+        }
+
+        function discharge() {
+            ws.send(JSON.stringify({ action: "discharge_patient" }));
+        }
+
+        function toggleBed(i) {
+            ws.send(JSON.stringify({ action: "toggle_bed", index: i }));
+        }
+
+        function renderBeds(beds) {
+            const grid = document.getElementById("bed-grid");
+            grid.innerHTML = "";
+            beds.forEach((status, i) => {
+                const el = document.createElement("div");
+                el.className = `bed s-${status} h-24 rounded-xl flex flex-col items-center justify-center text-white font-bold text-xl`;
+                el.innerHTML = `<span>B${i+1}</span>`;
+                el.onclick = () => toggleBed(i);
+                grid.appendChild(el);
+            });
+        }
+
+        function log(msg) {
+            const c = document.getElementById("console");
+            const d = document.createElement("div");
+            d.className = "mb-1 text-xs font-mono border-l-2 pl-2 " + (msg.includes("🚨") ? "border-red-500 text-red-400" : "border-green-500 text-green-400");
+            d.innerText = `> ${msg}`;
+            c.prepend(d);
+        }
+    </script>
+</body>
+</html>
