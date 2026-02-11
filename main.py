@@ -72,7 +72,8 @@ def predict_peak_hour():
 # --- 4. ROUTES ---
 @app.get("/")
 async def get():
-    with open("index.html", "r", encoding="utf-8") as f:
+    # Change this line:
+    with open("index.html", "r", encoding="utf-8") as f: 
         return HTMLResponse(content=f.read())
 
 # NEW: Wait-From-Anywhere Mobile Portal
